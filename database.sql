@@ -1119,6 +1119,13 @@ end $$;
 create or replace function core.sim_ts(d date, mins double precision) returns text language sql stable as
 $$ select ((d::timestamp + make_interval(secs => mins * 60)) at time zone 'America/Denver')::text $$;
 
+-- simulation only: seasonal demand level and holiday window for a given day
+create or replace function core.sim_holiday(d date) returns boolean language sql immutable as
+$$ select extract(month from d) = 12 or (extract(month from d) = 11 and extract(day from d) >= 20) $$;
+create or replace function core.sim_season(d date) returns numeric language sql immutable as
+$$ select case when extract(month from d) in (6, 7, 8) then 0.85 when core.sim_holiday(d) then 1.65
+               when extract(month from d) in (9, 10, 11) then 1.10 else 1.0 end $$;
+
 create or replace function core.seed_demo() returns text
 language plpgsql set search_path = public, core as $$
 declare
@@ -1128,7 +1135,8 @@ declare
   v_fdow numeric; v_season numeric; v_game boolean; v_holiday boolean; v_disc numeric; v_cust int; v_pay text;
   v_delay int; v_fill numeric; v_arr date; v_scrap int; v_rework int; v_good int; v_reason text; v_disp text;
   v_build numeric; v_fin int; v_tmin double precision; v_target numeric; v_min numeric;
-  v_units numeric := 27;   -- expected units sold per day, used only to size opening stock and reorder points
+  v_units numeric := 27;
+  v_f numeric; v_g numeric; v_cg numeric;   -- planning factors: the simulated managers stock up about four weeks ahead of seasonal demand   -- expected units sold per day, used only to size opening stock and reorder points
 begin
   perform set_config('erp.user', 'Store team', true);
   perform setseed(0.4201);
@@ -1289,6 +1297,9 @@ begin
     v_holiday := (m = 12) or (m = 11 and dom >= 20);
     v_season := case when m in (6, 7, 8) then 0.85 when v_holiday then 1.65 when m in (9, 10, 11) then 1.10 else 1.0 end;
     v_game := dow = 6 and m in (9, 10, 11) and (extract(week from d)::int % 2 = 0);   -- home football Saturdays
+    v_f := greatest(v_season, core.sim_season(d + 28));
+    v_g := case when core.sim_holiday(d) or core.sim_holiday(d + 28) then 1.7 else 1 end;    -- gift pieces sell faster at the holidays
+    v_cg := case when core.sim_holiday(d) or core.sim_holiday(d + 28) then 1.4 else 1 end;
     if v_game then v_fdow := v_fdow * 1.45; end if;
 
     -- A. supplier deliveries arriving today
@@ -1308,14 +1319,14 @@ begin
 
     -- C. production planning: build a batch when finished stock falls to its reorder point
     if dow <= 5 then
-      for r in select i.id, i.reorder_point, i.lead_time_days, w.batch, w.mins,
+      for r in select i.id, i.reorder_point, i.lead_time_days, w.batch, w.mins, w.gift,
                       (select coalesce(sum(qty), 0) from inventory where item_id = i.id) oh,
                       (select coalesce(sum(qty_planned), 0) from production_orders where item_id = i.id and status in ('Planned', 'In Process')) wip
                  from items i join _w w on w.item_id = i.id where i.kind = 'finished' order by i.id loop
-        if r.oh + r.wip <= r.reorder_point * v_season then
+        if r.oh + r.wip <= r.reorder_point * v_f * (case when r.gift then v_g else 1 end) then
           select floor(min(coalesce(inv.qty, 0) / b.qty)) into v_build
             from bom b left join inventory inv on inv.item_id = b.component_id and inv.location_id = 1 where b.parent_id = r.id;
-          v_qty := least(ceil(r.batch * v_season), v_build);
+          v_qty := least(ceil(r.batch * v_f * (case when r.gift then v_g else 1 end)), v_build);
           if v_qty >= greatest(3, r.batch / 3) then
             perform set_config('erp.now', core.sim_ts(d, 520 + random() * 30), true);
             v_id := core.prod_create(r.id, 1, v_qty, d + r.lead_time_days, null);
@@ -1368,13 +1379,14 @@ begin
       for r in select id, lead_time_days from suppliers order by id loop
         select jsonb_agg(jsonb_build_object('item_id', x.id, 'qty', x.oq, 'unit_cost', x.uc)) into v_lines from (
           select i.id,
-                 case when i.lot_policy = 'FOQ' then greatest(i.lot_qty, ceil(dm.d * 28 / i.lot_qty) * i.lot_qty) else ceil(dm.d * 28) end oq,
+                 case when i.lot_policy = 'FOQ' then greatest(i.lot_qty, ceil(dm.d * 28 * v_f * v_cg * (case when r.id in (3, 6) then 1.3 else 1 end) / i.lot_qty) * i.lot_qty)
+                      else ceil(dm.d * 28 * v_f * v_cg * (case when r.id in (3, 6) then 1.3 else 1 end)) end oq,
                  round((dm.base * (1 + 0.0002 * dayidx) * (0.98 + random() * 0.04))::numeric, 3) uc
             from items i join _dem dm on dm.item_id = i.id
            where i.supplier_id = r.id and i.kind <> 'finished'
              and (select coalesce(sum(qty), 0) from inventory where item_id = i.id)
                + (select coalesce(sum(pl.qty_ordered - pl.qty_received), 0) from po_lines pl join purchase_orders p on p.id = pl.po_id
-                   where p.status = 'Order Sent' and pl.item_id = i.id) <= i.reorder_point
+                   where p.status = 'Order Sent' and pl.item_id = i.id) <= i.reorder_point * v_f * v_cg * (case when r.id in (3, 6) then 1.3 else 1 end)
            order by i.id) x;
         if v_lines is not null then
           perform set_config('erp.now', core.sim_ts(d, 585 + random() * 20), true);
@@ -1501,7 +1513,8 @@ begin
    where id = (select id from purchase_orders where status = 'Closed' and supplier_id in (2, 3, 6) order by due_date desc, id desc limit 1);
 
   -- stock the stores before opening this morning
-  d := core.today(); m := extract(month from d)::int; dom := extract(day from d)::int;
+  d := core.today();   -- the real setup day: every date below counts from it
+  m := extract(month from d)::int; dom := extract(day from d)::int;
   v_holiday := (m = 12) or (m = 11 and dom >= 20);
   v_season := case when m in (6, 7, 8) then 0.85 when v_holiday then 1.65 when m in (9, 10, 11) then 1.10 else 1.0 end;
   perform set_config('erp.now', core.sim_ts(d, 360), true);
@@ -1517,21 +1530,21 @@ begin
   end loop;
 
   -- confirmed customer orders over the next four weeks (these drive MRP)
-  perform set_config('erp.now', core.sim_ts(core.today() - 3, 640), true);
-  perform core.so_create(1, 1, core.today() + 24, '[{"item_id":4,"qty":110},{"item_id":1,"qty":70}]', 'Booster club gift order - deliver before the bowl game', 'staff');
-  perform core.so_create(2, 1, core.today() + 27, '[{"item_id":7,"qty":140}]', 'Team fundraiser bracelets', 'staff');
-  perform set_config('erp.now', core.sim_ts(core.today() - 2, 700), true);
-  perform core.so_create(3, 2, core.today() + 9, '[{"item_id":5,"qty":30},{"item_id":2,"qty":12}]', 'Bridal party gifts', 'staff');
-  perform core.so_create(4, 1, core.today() + 26, '[{"item_id":6,"qty":24},{"item_id":8,"qty":30}]', 'Holiday stock order', 'staff');
-  perform set_config('erp.now', core.sim_ts(core.today() - 1, 820), true);
-  perform core.so_create(8, 2, core.today() + 4, '[{"item_id":3,"qty":2}]', 'Anniversary gift - hold at the counter', 'portal');
-  perform core.so_create(6, 3, core.today() + 2, '[{"item_id":1,"qty":1},{"item_id":32,"qty":1}]', null, 'portal');
+  perform set_config('erp.now', core.sim_ts(d - 3, 640), true);
+  perform core.so_create(1, 1, d + 24, '[{"item_id":4,"qty":110},{"item_id":1,"qty":70}]', 'Booster club gift order - deliver before the bowl game', 'staff');
+  perform core.so_create(2, 1, d + 27, '[{"item_id":7,"qty":140}]', 'Team fundraiser bracelets', 'staff');
+  perform set_config('erp.now', core.sim_ts(d - 2, 700), true);
+  perform core.so_create(3, 2, d + 9, '[{"item_id":5,"qty":30},{"item_id":2,"qty":12}]', 'Bridal party gifts', 'staff');
+  perform core.so_create(4, 1, d + 26, '[{"item_id":6,"qty":24},{"item_id":8,"qty":30}]', 'Holiday stock order', 'staff');
+  perform set_config('erp.now', core.sim_ts(d - 1, 820), true);
+  perform core.so_create(8, 2, d + 4, '[{"item_id":3,"qty":2}]', 'Anniversary gift - hold at the counter', 'portal');
+  perform core.so_create(6, 3, d + 2, '[{"item_id":1,"qty":1},{"item_id":32,"qty":1}]', null, 'portal');
 
   -- open production: one order waiting to start, one on the bench
-  perform set_config('erp.now', core.sim_ts(core.today() - 1, 900), true);
-  perform core.prod_create(3, 1, 8, core.today() + 3, 'Tennis bracelets for upcoming orders');
+  perform set_config('erp.now', core.sim_ts(d - 1, 900), true);
+  perform core.prod_create(3, 1, 8, d + 3, 'Tennis bracelets for upcoming orders');
   begin
-    v_id := core.prod_create(5, 1, 20, core.today() + 1, 'Bridal party studs');
+    v_id := core.prod_create(5, 1, 20, d + 1, 'Bridal party studs');
     perform core.prod_issue(v_id);
   exception when others then null;
   end;
