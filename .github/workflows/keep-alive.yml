@@ -1,0 +1,28 @@
+# Keeps the free Supabase project active so it is not paused for inactivity.
+# Every two days it makes one light, read-only request (the app's data-version
+# check) using the same public URL and key the website already uses from js/config.js.
+# It changes no data. Run it by hand any time: Actions tab > Supabase keep-alive > Run workflow.
+name: Supabase keep-alive
+
+on:
+  schedule:
+    - cron: "23 15 */2 * *"   # about 8:23 am Mountain time, every other day
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ping the database
+        run: |
+          URL=$(sed -nE "s/^[[:space:]]*url:[[:space:]]*'([^']+)'.*/\1/p" js/config.js)
+          KEY=$(sed -nE "s/^[[:space:]]*key:[[:space:]]*'([^']+)'.*/\1/p" js/config.js)
+          if [ -z "$URL" ] || [ -z "$KEY" ]; then echo "Could not read url/key from js/config.js"; exit 1; fi
+          CODE=$(curl -s -o /tmp/out.txt -w "%{http_code}" -X POST "$URL/rest/v1/rpc/erp_version" \
+            -H "apikey: $KEY" -H "Content-Type: application/json" -d '{}')
+          echo "HTTP $CODE: $(cat /tmp/out.txt)"
+          if [ "$CODE" != "200" ]; then echo "Supabase did not respond normally. Open the Supabase dashboard; if the project is paused, click Resume project."; exit 1; fi
