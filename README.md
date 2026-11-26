@@ -45,6 +45,11 @@ On the sign-in screen choose **Create account**.
 - **Test with two people signed in on two computers.** A sale on one should change inventory on the other within a few seconds.
 - Every teammate should run the checklist below at least once.
 
+## Automatic jobs on GitHub (Actions tab)
+
+- **Supabase keep-alive** runs every other day and makes one light, read-only request so the free Supabase project is not paused for inactivity. If it ever fails, open the Supabase dashboard; a paused project has a **Resume project** button.
+- **Live check** runs only when you start it (*Actions → Live check → Run workflow*). It opens the real website in a headless browser, signs in as a temporary staff user and a temporary customer, and checks the required capabilities against the real database: about 37 checks in 5 minutes. It adds ordinary transactions but changes no settings or master data. Re-running `database.sql` clears those transactions and removes the temporary logins.
+
 ## Test checklist: the 12 required capabilities
 
 | # | Capability | Where | Do this | Check this |

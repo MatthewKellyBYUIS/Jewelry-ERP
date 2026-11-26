@@ -1560,6 +1560,12 @@ begin
     (select count(*) from production_orders), (select count(*) from returns), d0, dend);
 end $$;
 
+-- remove the temporary logins created by the GitHub "Live check" job (if any)
+do $$ begin
+  delete from auth.users where email like 'livecheck.%';
+exception when others then null;   -- not permitted or not present: nothing to clean up
+end $$;
+
 -- build the starting data now
 select core.seed_demo();
 
