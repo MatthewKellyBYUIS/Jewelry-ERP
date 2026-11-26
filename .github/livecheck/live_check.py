@@ -32,6 +32,8 @@ with sync_playwright() as p:
         pg.errs = []
         pg.on('console', lambda m: pg.errs.append(m.text) if m.type == 'error' else None)
         pg.on('pageerror', lambda e: pg.errs.append(str(e)))
+        pg.bad = []   # HTTP errors with their address, so any failure can be traced
+        pg.on('response', lambda r: pg.bad.append(f'{r.status} {r.url.split("?")[0]}') if r.status >= 400 else None)
         return pg
     J = lambda pg, expr: pg.evaluate(expr)
     def toast(pg): return ' | '.join(pg.locator('.toast').all_inner_texts())
@@ -178,6 +180,7 @@ with sync_playwright() as p:
     c = newpage()
     ok('customer account created and sees the storefront', signup(c, 'Live Check Customer', CUST, 'customer'))
     ok('customer is blocked from staff data', 'Staff login required' in c.evaluate('rpc("erp_state").then(()=>"ok").catch(e=>e.message)'))
+    c.wait_for_timeout(500); c.errs.clear(); c.bad.clear()   # that refusal was the point of the check, not an app error
     ok('storefront shows availability by location', 'available at' in c.inner_text('body'))
     pit = J(c, "S.items.find(i=>+i.stock[2]>=1).id")
     c.locator(f'[data-act="portal.add"][data-id="{pit}"]').click(); c.wait_for_timeout(400)
@@ -190,7 +193,7 @@ with sync_playwright() as p:
     c.evaluate("rpc('portal_cancel_order',{p_id:S.orders[0].id})"); c.wait_for_timeout(800)
 
     errs = [e for e in s.errs + c.errs if 'favicon' not in e]
-    ok('no JavaScript errors in the browser', not errs, errs[:3])
+    ok('no JavaScript errors in the browser', not errs, (errs[:3], s.bad[:5] + c.bad[:5]))
     b.close()
 
 print(f'\n{sum(res)}/{len(res)} checks passed')
