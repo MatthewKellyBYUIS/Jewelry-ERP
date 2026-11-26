@@ -1,0 +1,34 @@
+# Live end-to-end check of the deployed website against the real Supabase database.
+# Runs only when started by hand: Actions tab > Live check > Run workflow.
+# Creates one test staff login and one test customer login per run and adds ordinary
+# transactions (a sale, a return, a production order, a purchase order). It does not change
+# settings, items, suppliers, customers or bills of material. Re-running database.sql clears
+# the transactions.
+name: Live check
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Website address to test
+        default: https://matthewkellybyuis.github.io/Jewelry-ERP/
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install headless browser
+        run: |
+          pip install playwright==1.49.1
+          python -m playwright install --with-deps chromium
+      - name: Run the live check
+        run: python .github/livecheck/live_check.py "${{ github.event.inputs.url }}"
