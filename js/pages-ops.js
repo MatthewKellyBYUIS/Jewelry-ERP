@@ -27,7 +27,7 @@ PAGES.inventory = () => {
       <label><input type="checkbox" data-model="inv.low" data-render ${u.low ? 'checked' : ''}> Only low, out or backordered</label></div>
     <div class="card flush">${table([
       { h: 'SKU', c: i => `<span class="nowrap">${esc(i.sku)}</span>` }, { h: 'Item', c: i => itemCell(i, `<a data-act="inv.history" data-id="${i.id}"><b>${esc(i.name)}</b></a>`) },
-      { h: 'Type', c: i => kindLabel(i) }, { h: 'ABC', c: i => badge(D.stat[i.id].abc, D.stat[i.id].abc === 'A' ? 'info' : '') },
+      { h: 'Type', c: i => kindLabel(i) },
       ...S.locations.map(l => ({ h: esc(l.code), cls: 'num', c: i => qty(D.qtyAt(i.id, l.id)) })),
       { h: 'On hand', cls: 'num', c: i => `<b>${qty(D.onHand(i.id))}</b>` },
       { h: 'Incoming', cls: 'num', c: i => D.stat[i.id].incoming ? qty(D.stat[i.id].incoming) : '' },
@@ -38,7 +38,7 @@ PAGES.inventory = () => {
       { h: 'Value', cls: 'num', c: i => money(D.onHand(i.id) * N(i.cost)) },
       { h: '', cls: 'nowrap', c: i => `<button class="btn sm" data-act="inv.adjust" data-id="${i.id}">Adjust</button> <button class="btn sm" data-act="inv.transfer" data-id="${i.id}">Transfer</button>` }
     ], rows, { empty: 'No items match these filters.' })}</div>
-    <p class="muted small">Incoming = open purchase orders plus open production orders. Backordered = open sales order quantity that the order's location cannot cover. Est. available uses the next open purchase/production order, otherwise today plus the item's lead time. ABC ranks items by annual usage value; count A items most often.</p>`;
+    <p class="muted small">Incoming = open purchase orders plus open production orders. Backordered = open sales order quantity that the order's location cannot cover. Est. available uses the next open purchase/production order, otherwise today plus the item's lead time.</p>`;
   return head('Inventory Management', 'On-hand quantity by item and location, transfers between locations, and adjustments with a reason code. Click an item name to see its full stock ledger.',
       `<button class="btn" data-act="inv.transfer">Transfer stock</button><button class="btn primary" data-act="inv.adjust">Adjust / cycle count</button>`) +
     tabs('inv.tab', [['stock', 'Stock by location'], ['txns', 'Recent stock movements']], u.tab) +
@@ -193,11 +193,11 @@ function mrpRecord(r, weeks) {
       ${row('Net requirements', r.net)}${row('Planned order receipts', r.por)}${row('Planned order releases', r.rel, { cls: 'rel', late: true })}</tbody></table></div>`;
 }
 PAGES.mrp = () => {
-  const u = UI.mrp ??= { weeks: 4, surge: 0, sel: {}, method: 'direct' }; u.method ??= 'direct'; const m = mrp(+u.weeks, N(u.surge));
+  const u = UI.mrp ??= { weeks: 4, surge: 0, sel: {} }; u.method = 'direct'; u.weeks = 4; const m = mrp(4, N(u.surge));
   const buys = m.planned.filter(p => !p.make), makes = m.planned.filter(p => p.make);
   const key = p => p.item.id + '_' + p.week, on = p => u.sel[key(p)] !== false;
-  return head('Material Requirements Planning (MRP)', u.method === 'direct' ? 'Parent quantities on confirmed sales orders are multiplied through each bill of material to get component requirements. On-hand component inventory and quantities already on open purchase orders are subtracted, and what is left is a suggested order with an order-by date backed off from the requirement date by the component’s lead time.' : 'Standard MRP netting: confirmed parent orders are first covered by finished stock and open production orders. Only the builds still needed are multiplied through each bill of material, then component requirements are netted against on-hand stock and open purchase orders.') + `
-    <div class="card"><div class="filters" style="margin:0">${field('Planning method', sel('mrp.method', [['direct', 'Explode every confirmed parent order (assignment method)'], ['net', 'Use finished stock first, then explode (standard netting)']], u.method, 'data-render'))}${field('Planning horizon', sel('mrp.weeks', [[4, '4 weeks'], [6, '6 weeks'], [8, '8 weeks']], u.weeks, 'data-render'))}
+  return head('Material Requirements Planning (MRP)', 'Parent quantities on confirmed sales orders are multiplied through each bill of material to get component requirements. On-hand component inventory and quantities already on open purchase orders are subtracted, and what is left is a suggested order with an order-by date backed off from the requirement date by the component’s lead time. The view covers the next 4 weeks.') + `
+    <div class="card"><div class="filters" style="margin:0">
       <label class="f" style="min-width:300px"><span>What-if: demand surge on open orders (+${N(u.surge)}%)</span><input type="range" min="0" max="100" step="10" data-model="mrp.surge" data-render value="${N(u.surge)}" style="width:100%"></label>
       <span class="muted small" style="max-width:420px">Week 1 starts today (${fdate(S.today)}). Drag the slider to see how a bigger game-day or holiday rush would change what you need to build and buy. Nothing is saved until you create orders.${m.beyond ? ` ${m.beyond} order line(s) fall beyond this horizon.` : ''}</span></div></div>
     ${N(u.surge) ? `<div class="note warn">What-if mode: gross requirements are inflated by ${N(u.surge)}%. Set the slider back to 0% to plan from actual confirmed orders.</div>` : ''}
@@ -206,12 +206,12 @@ PAGES.mrp = () => {
         ${table([{ h: '', c: p => `<input type="checkbox" data-model="mrp.sel.${key(p)}" data-render ${on(p) ? 'checked' : ''}>` }, { h: 'Component', c: p => itemCell(p.item, esc(p.item.name)) }, { h: 'Supplier', c: p => esc(D.sup[p.item.supplier_id]?.name || '—') },
           { h: 'Order qty', cls: 'num', c: p => `<b>${qty(p.qty)}</b>` }, { h: 'Needed by', c: p => `wk ${p.week} · ${fshort(p.need)}` }, { h: 'Lead time', cls: 'num', c: p => qty(p.item.lead_time_days) + ' d' },
           { h: 'Order by', c: p => p.late ? `${fshort(p.by)} ${badge('order now', 'bad')}` : `<b>${fshort(p.by)}</b>` }], buys, { empty: 'No purchases needed: on-hand stock and open purchase orders cover every requirement.' })}</div>
-      <div class="card flush"><div class="cardhead"><h2>${m.direct ? 'Builds implied by confirmed orders' : 'Suggested production orders'}</h2>${m.direct ? '<span class="muted small">Assignment method: every ordered unit is planned as a build (finished stock is not used). Switch to standard netting to see only the builds still needed.</span>' : ''}</div>
+      <div class="card flush"><div class="cardhead"><h2>Suggested production orders</h2><span class="muted small">Every unit on a confirmed sales order is planned as a build, so its components are required.</span></div>
         ${table([{ h: 'Parent item', c: p => itemCell(p.item, esc(p.item.name)) }, { h: 'Build qty', cls: 'num', c: p => `<b>${qty(p.qty)}</b>` }, { h: 'Needed by', c: p => `wk ${p.week} · ${fshort(p.need)}` },
           { h: 'Start by', c: p => p.late ? `${fshort(p.by)} ${badge('start now', 'bad')}` : `<b>${fshort(p.by)}</b>` },
           { h: '', c: p => `<button class="btn sm" data-act="prod.new" data-item="${p.item.id}" data-qty="${p.qty}" data-due="${p.need < S.today ? S.today : p.need}">Create order</button>` }], makes, { empty: 'No builds needed: finished stock and open production orders cover all confirmed orders.' })}</div>
     </div>
-    <div class="card"><h2>MRP records · parent items (level 0)</h2><p class="muted" style="margin-top:0">Gross requirements = confirmed sales orders by required week. ${m.direct ? 'In the assignment method finished stock and open production orders are not netted, so every ordered unit is planned as a build and its components are required.' : 'Starting on hand = finished stock at all locations. Scheduled receipts = open production orders.'}</p>
+    <div class="card"><h2>MRP records · parent items (level 0)</h2><p class="muted" style="margin-top:0">Gross requirements = confirmed sales orders by required week. Every ordered unit is planned as a build, so its components are required.</p>
       ${m.parents.map(r => mrpRecord(r, m.weeks)).join('') || '<div class="empty">No confirmed sales orders for parent items in this horizon.</div>'}</div>
     <div class="card"><h2>MRP records · components (level 1)</h2><p class="muted" style="margin-top:0">Gross requirements = planned order releases of each parent × quantity per unit from the bill of material. Scheduled receipts = open purchase orders.</p>
       ${m.comps.map(r => mrpRecord(r, m.weeks)).join('') || '<div class="empty">No component requirements in this horizon.</div>'}</div>`;

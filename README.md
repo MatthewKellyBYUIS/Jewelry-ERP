@@ -61,7 +61,7 @@ On the sign-in screen choose **Create account**.
 | 5 | Returns and Exchanges | Returns & Exchanges | Find a sale by receipt number. Return one item as "Wrong size" (passed inspection) and one as "Defective" (quality failure: choose "return to workshop for repair" or "write off"). Add an exchange item | Passed item is back in sellable stock; a repairable failure is back in workshop inventory; a write-off is received and removed. Each line keeps its reason code. Refund, revenue and COGS reversal are shown; write-offs appear on the P&L. |
 | 6 | Production Orders | Production Orders | New order for a parent item → Issue components → Complete with some scrap and a reason code | Components dropped by BOM × quantity. Good units were received at the rolled-up cost. The *Production & quality report* shows yield, scrap, rework, cycle time and on-time %. |
 | 7 | Purchase Orders and Suppliers | Purchase Orders, Suppliers & Scorecards, Ordering Rules | Create and send a PO, receive part, receive the rest, record payment, close. Change ordering cost in *Ordering Rules* | Expected date = sent date + supplier lead time. Status moves Order Sent → Received → Closed. Scorecard and payables update. EOQ and reorder points recalculate. |
-| 8 | MRP | MRP | Place a new sales order for a parent item, then open MRP | Gross requirements rise in the right week. Component requirements = ordered parent quantity × BOM quantity, minus component on-hand and open POs. Suggested orders show quantity and order-by date. Switch *Planning method* to standard netting and explain the difference. |
+| 8 | MRP | MRP | Place a new sales order for a parent item, then open MRP | Gross requirements rise in the right week. Component requirements = ordered parent quantity × BOM quantity, minus component on-hand and open POs. Suggested orders show quantity and order-by date. |
 | 9 | Financial Reporting | Financial Reporting | Open P&L, Inventory valuation, Inventory turnover; then post a sale or a PO receipt and look again | All three change without any manual entry. |
 | 10 | Reporting | Reports | Open each tab | Sales by day/week, top sellers, low stock with suggested quantity and order-by date, inventory by location, supplier performance. |
 | 11 | Customer-Facing ERP | Sign in as a customer | Pick a pickup location, add items, place the order | Availability by location is shown. The order appears for staff in *Sales Orders* tagged "customer portal". |
@@ -76,7 +76,7 @@ Also required and included: starting data (34 items with barcodes, 8 parent item
 3. **Demand surge what-if in MRP.** A slider inflates confirmed demand (a big game-day or holiday rush) and instantly shows the extra builds and purchases needed, without saving anything.
 4. **One-click ordering.** MRP suggestions, the reorder list and the periodic review all turn into draft purchase orders grouped by supplier, and MRP build suggestions into production orders.
 5. **Assemble to order.** Selling a parent item with no finished stock builds it on the spot from components at that location, creating the production order automatically.
-6. **Full stock ledger and ABC classes.** Click any item in Inventory to see every movement with who, why and at what cost.
+6. **Full stock ledger.** Click any item in Inventory to see every movement with who, why and at what cost.
 
 ## How the numbers are calculated
 
@@ -88,7 +88,7 @@ Know these before the demo. Dr. Wright may change an input and ask you to re-sho
 - **Reorder point:** d × L + z × σ × √L, where L is the lead time and z comes from the service level setting (95% → 1.64).
 - **Periodic review order-up-to level:** d × (P + L) + z × σ × √(P + L). Order quantity = level − (on hand + on order).
 - **EOQ:** √(2 × D × S ÷ H). D = d × 365, S = ordering cost setting, H = holding cost % setting × unit cost.
-- **MRP planning method:** the default follows the assignment: every parent unit on a confirmed sales order is multiplied through the BOM, then component on-hand and open purchase orders are subtracted. The *Planning method* switch changes to standard MRP netting, where finished stock and open production orders cover parent orders first and only the remaining builds are exploded. Be ready to explain why standard netting suggests less.
+- **MRP method:** following the assignment, every parent unit on a confirmed sales order is multiplied through the BOM, then component on-hand and open purchase orders are subtracted. The view covers the next 4 weeks.
 - **MRP record:** projected on hand = prior on hand + scheduled receipts + planned order receipts − gross requirements. Net requirement = gross − scheduled receipts − prior on hand (never below zero). Planned order release = planned receipt moved earlier by the lead time. Lot-for-lot orders exactly the net; FOQ rounds up to the fixed quantity.
 - **Supplier rating:** 45% on-time delivery + 30% fill rate + 25% lead-time adherence (quoted ÷ actual). Keep ≥ 88, Watch 75–87, Replace < 75.
 - **Payables:** amount owed = quantity received × PO unit cost; due date = first receipt date + payment terms.

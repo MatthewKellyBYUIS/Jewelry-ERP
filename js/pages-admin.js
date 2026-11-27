@@ -36,7 +36,6 @@ PAGES.financials = () => {
   } else if (u.tab === 'val') {
     const v = valuation();
     body = `<div class="kpis"><div class="kpi"><div class="l">Inventory on hand</div><div class="v">${money(v.total)}</div><div class="s">quantity × weighted average cost</div></div>
-        <div class="kpi"><div class="l">Work in process</div><div class="v">${money(v.wip)}</div><div class="s">components issued to open production orders</div></div>
         ${v.byLoc.map(l => `<div class="kpi"><div class="l">${esc(l.loc.name)}</div><div class="v">${money(l.value)}</div><div class="s">${pct(v.total ? l.value / v.total * 100 : 0)} of total</div></div>`).join('')}</div>
       <div class="grid g23"><div class="card flush"><h2>Valuation by item (weighted average cost)</h2>${table([{ h: 'Item', c: r => itemCell(r.item, esc(r.item.name)) }, { h: 'Type', c: r => kindLabel(r.item) }, { h: 'Category', c: r => esc(r.item.category) },
           ...S.locations.map(l => ({ h: esc(l.code), cls: 'num', c: r => qty(D.qtyAt(r.item.id, l.id)) })), { h: 'On hand', cls: 'num', c: r => qty(r.qty) }, { h: 'Avg cost', cls: 'num', c: r => '$' + num(r.item.cost, 4) },
