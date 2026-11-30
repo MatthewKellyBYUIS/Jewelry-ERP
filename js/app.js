@@ -61,7 +61,7 @@ function bars(data, fmt = money) {   // [{l, v}]  bar chart with a value scale o
   const step = Math.ceil(data.length / 10);
   return `<div class="chart">
       <div class="yaxis">${ticks.map(v => `<span style="bottom:${v / max * 100}%">${axis(v)}</span>`).join('')}</div>
-      <div><div class="bars">${ticks.map(v => `<i class="gl" style="bottom:${(v / max * 160).toFixed(1)}px"></i>`).join('')}${data.map((x, i) => `<div class="b" style="height:${Math.max(0.5, x.v / max * 100)}%" title="${esc(x.l)}: ${fmt(x.v)}">${!labelled || labelled.has(x) ? `<em class="bv${topSet.has(x) ? ' top' : ''}${i === data.length - 1 ? ' end' : i === 0 ? ' start' : ''}">${short(x.v)}</em>` : ''}</div>`).join('')}</div>
+      <div><div class="bars">${ticks.map(v => `<i class="gl" style="bottom:${(v / max * 160).toFixed(1)}px"></i>`).join('')}${data.map((x, i) => `<div class="b" style="height:${Math.max(0.5, x.v / max * 100)}%" title="${esc(x.l)}: ${fmt(x.v)}">${!labelled || labelled.has(x) ? `<em class="bv${topSet.has(x) ? ' top' : ''}">${short(x.v)}</em>` : ''}</div>`).join('')}</div>
         <div class="barsx">${data.map((x, i) => `<span>${i % step === 0 ? esc(x.s ?? x.l) : ''}</span>`).join('')}</div></div></div>`;
 }
 function hbars(data, fmt = num) {    // [{l, v}]

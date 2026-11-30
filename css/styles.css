@@ -138,15 +138,14 @@ input[type=range] { accent-color: var(--royal); padding: 0; border: 0; }
 .chart { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
 .chart .yaxis { position: relative; height: 160px; margin-top: 20px; min-width: 44px; font-size: 10.5px; color: var(--mist); font-variant-numeric: tabular-nums lining-nums; }
 .chart .yaxis span { position: absolute; right: 0; transform: translateY(50%); white-space: nowrap; line-height: 1; }
-.bars { position: relative; display: flex; align-items: flex-end; gap: 3px; height: 160px; padding-top: 20px; border-bottom: 1px solid var(--platinum); }
+.bars { position: relative; display: flex; align-items: flex-end; gap: 3px; height: 160px; padding: 20px 14px 0; border-bottom: 1px solid var(--platinum); }
 .bars .gl { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed #E3E8F0; pointer-events: none; }
 .bars .b { flex: 1; background: linear-gradient(180deg, #4E7BEA, var(--royal)); border-radius: 4px 4px 0 0; min-height: 1px; position: relative; opacity: .9; z-index: 1; }
 .bars .b .bv { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 3px; font-style: normal; font-size: 10px; font-weight: 600; color: var(--midnight); white-space: nowrap; font-variant-numeric: tabular-nums lining-nums; }
-.bars .b .bv.end { left: auto; right: 0; transform: none; } .bars .b .bv.start { left: 0; transform: none; }
 @media (max-width: 700px) { .bars .b .bv:not(.top) { display: none; } }
 .chart { padding-bottom: 6px; }
 .bars .b:hover { opacity: 1; background: var(--midnight-3); } .bars .b.alt { background: var(--midnight-3); }
-.barsx { display: flex; gap: 3px; font-size: 10.5px; color: var(--mist); margin-top: 5px; } .barsx span { flex: 1; min-width: 0; text-align: center; overflow: visible; white-space: nowrap; }
+.barsx { display: flex; gap: 3px; font-size: 10.5px; color: var(--mist); margin-top: 5px; padding: 0 14px; } .barsx span { flex: 1; min-width: 0; text-align: center; overflow: visible; white-space: nowrap; }
 .hbar { display: grid; grid-template-columns: minmax(120px, 36%) 1fr auto; gap: 10px; align-items: center; margin: 7px 0; font-size: 13px; }
 .hbar .track { background: #EDF1F7; border-radius: 6px; height: 10px; } .hbar .fill { background: linear-gradient(90deg, #8FA3C7, var(--royal)); height: 10px; border-radius: 6px; }
 .meter { background: #EDF1F7; border-radius: 6px; height: 7px; overflow: hidden; } .meter i { display: block; height: 7px; background: var(--emerald); border-radius: 6px; }
