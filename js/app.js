@@ -48,11 +48,21 @@ function table(cols, rows, opt = {}) {
   if (!rows.length) return `<div class="empty">${opt.empty || 'Nothing to show yet.'}</div>`;
   return `<div class="tblwrap"><table class="t ${opt.cls || ''}"><thead><tr>${cols.map(c => `<th class="${c.cls || ''}">${c.h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${cols.map(c => `<td class="${c.cls || ''}">${c.c(r) ?? ''}</td>`).join('')}</tr>`).join('')}</tbody>${opt.foot ? `<tfoot>${opt.foot}</tfoot>` : ''}</table></div>`;
 }
-function bars(data, fmt = money) {   // [{l, v}]
-  const max = Math.max(1, ...data.map(x => x.v));
+function bars(data, fmt = money) {   // [{l, v}]  bar chart with a value scale on the left and value labels on the bars
+  const top = Math.max(1, ...data.map(x => x.v));
+  const raw = top / 4, p = 10 ** Math.floor(Math.log10(raw)), m = raw / p;
+  const tick = (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p, max = Math.ceil(top / tick) * tick;
+  const ticks = []; for (let v = 0; v <= max + tick / 1000; v += tick) ticks.push(v);
+  const isMoney = fmt === money;
+  const axis = v => isMoney ? '$' + Math.round(v).toLocaleString('en-US') : num(v);
+  const short = v => isMoney ? (Math.abs(v) >= 1000 ? '$' + (v / 1000).toFixed(v >= 10000 ? 0 : 1) + 'k' : '$' + Math.round(v)) : num(v);
+  const picked = []; for (const i of data.map((_, i) => i).sort((a, b) => data[b].v - data[a].v)) { if (picked.length < 3 && !picked.some(j => Math.abs(j - i) < 2)) picked.push(i); }
+  const topSet = new Set(picked.map(i => data[i])), labelled = data.length <= 16 ? null : topSet;
   const step = Math.ceil(data.length / 10);
-  return `<div class="bars">${data.map(x => `<div class="b" style="height:${Math.max(0.5, x.v / max * 100)}%" title="${esc(x.l)}: ${fmt(x.v)}"></div>`).join('')}</div>
-          <div class="barsx">${data.map((x, i) => `<span>${i % step === 0 ? esc(x.s ?? x.l) : ''}</span>`).join('')}</div>`;
+  return `<div class="chart">
+      <div class="yaxis">${ticks.map(v => `<span style="bottom:${v / max * 100}%">${axis(v)}</span>`).join('')}</div>
+      <div><div class="bars">${ticks.map(v => `<i class="gl" style="bottom:${(v / max * 160).toFixed(1)}px"></i>`).join('')}${data.map((x, i) => `<div class="b" style="height:${Math.max(0.5, x.v / max * 100)}%" title="${esc(x.l)}: ${fmt(x.v)}">${!labelled || labelled.has(x) ? `<em class="bv${topSet.has(x) ? ' top' : ''}${i === data.length - 1 ? ' end' : i === 0 ? ' start' : ''}">${short(x.v)}</em>` : ''}</div>`).join('')}</div>
+        <div class="barsx">${data.map((x, i) => `<span>${i % step === 0 ? esc(x.s ?? x.l) : ''}</span>`).join('')}</div></div></div>`;
 }
 function hbars(data, fmt = num) {    // [{l, v}]
   const max = Math.max(1, ...data.map(x => x.v));

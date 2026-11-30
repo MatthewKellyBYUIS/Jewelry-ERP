@@ -68,7 +68,7 @@ PAGES.dashboard = () => {
       <div class="card"><h2>Needs attention</h2>${alerts.length ? alerts.map(a => `<div class="alert"><span class="dot ${a.tone}"></span><div class="x"><b>${esc(a.t)}</b><small>${esc(a.s)}</small></div><button class="btn sm" data-act="go" data-to="${a.to}">${a.a}</button></div>`).join('') : '<div class="empty">All clear. No exceptions right now.</div>'}</div>
       <div class="card"><h2>Top sellers · last 30 days (units)</h2>${hbars(tops)}</div>
     </div>
-    <div class="card"><h2>Net sales by day · last 30 days</h2>${bars(days)}</div>`;
+    <div class="card"><h2>Net sales ($) by day · last 30 days</h2>${bars(days)}</div>`;
 };
 
 /* ---------------- Point of Sale ---------------- */

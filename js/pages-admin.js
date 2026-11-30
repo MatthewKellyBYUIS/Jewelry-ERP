@@ -50,7 +50,7 @@ PAGES.financials = () => {
         <div class="kpi"><div class="l">Days of inventory</div><div class="v">${num(t.dsi)}</div><div class="s">365 ÷ turnover</div></div>
         <div class="kpi"><div class="l">COGS in period</div><div class="v">${money(t.cogs)}</div><div class="s">${t.days} days → ${money(t.annualCogs)} / yr</div></div>
         <div class="kpi"><div class="l">Average inventory</div><div class="v">${money(t.avg)}</div><div class="s">start ${money(t.start)} · now ${money(t.end)}</div></div></div>
-      <div class="card"><h2>Inventory value by day (rebuilt from the stock ledger)</h2>${bars(t.series.filter((_, i) => i % step === 0).map(x => ({ l: fshort(x.d), v: x.v })))}</div>
+      <div class="card"><h2>Inventory value ($) by day (rebuilt from the stock ledger)</h2>${bars(t.series.filter((_, i) => i % step === 0).map(x => ({ l: fshort(x.d), v: x.v })))}</div>
       <div class="card flush"><h2>Turnover by item (slowest first)</h2>${table([{ h: 'Item', c: r => esc(r.i.name) }, { h: 'Type', c: r => kindLabel(r.i) }, { h: 'On hand', cls: 'num', c: r => qty(D.onHand(r.i.id)) }, { h: 'Value', cls: 'num', c: r => money(D.onHand(r.i.id) * N(r.i.cost)) },
         { h: 'Avg daily usage', cls: 'num', c: r => num(D.stat[r.i.id].d, 2) }, { h: 'Annual turns', cls: 'num', c: r => r.turns == null ? '—' : num(r.turns, 1) + '×' }, { h: 'Days of supply', cls: 'num', c: r => isFinite(r.cover) ? num(r.cover) : 'no usage' }], rows)}</div>
       <p class="muted small">Turnover = cost of goods sold for the period, annualized, divided by the average daily inventory value over the same period. Item turns use average daily usage (sales exploded through the bill of material) × 365 ÷ quantity on hand.</p>`;
@@ -74,7 +74,7 @@ PAGES.reports = () => {
     for (const [d, , n] of S.sales_loc_daily) if (inR(d)) get(key(d)).n += N(n);
     const rows = Object.values(g).sort((a, b) => a.k < b.k ? -1 : 1), tot = rows.reduce((t, r) => ({ n: t.n + r.n, units: t.units + r.units, gross: t.gross + r.gross, disc: t.disc + r.disc, cogs: t.cogs + r.cogs }), { n: 0, units: 0, gross: 0, disc: 0, cogs: 0 });
     const byLoc = S.locations.map(l => ({ l, n: 0, net: 0 })); for (const [d, loc, n, sub, disc] of S.sales_loc_daily) if (inR(d)) { const x = byLoc.find(b => b.l.id === loc); x.n += N(n); x.net += N(sub) - N(disc); }
-    body = `<div class="card"><h2>Net sales by ${u.by}</h2>${bars(rows.map(r => ({ l: (u.by === 'week' ? 'Week of ' : '') + fshort(r.k), s: fshort(r.k), v: r.gross - r.disc })))}</div>
+    body = `<div class="card"><h2>Net sales ($) by ${u.by}</h2>${bars(rows.map(r => ({ l: (u.by === 'week' ? 'Week of ' : '') + fshort(r.k), s: fshort(r.k), v: r.gross - r.disc })))}</div>
       <div class="grid g23"><div class="card flush">${table([{ h: u.by === 'day' ? 'Day' : 'Week starting', c: r => (u.by === 'day' ? toDate(r.k).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' }) + ' ' : '') + fdate(r.k) }, { h: 'Sales', cls: 'num', c: r => num(r.n) }, { h: 'Units', cls: 'num', c: r => num(r.units) },
           { h: 'Gross sales', cls: 'num', c: r => money(r.gross) }, { h: 'Discounts', cls: 'num', c: r => money(r.disc) }, { h: 'Net sales', cls: 'num', c: r => `<b>${money(r.gross - r.disc)}</b>` }, { h: 'COGS', cls: 'num', c: r => money(r.cogs) },
           { h: 'Gross profit', cls: 'num', c: r => money(r.gross - r.disc - r.cogs) }, { h: 'Margin', cls: 'num', c: r => pct(r.gross - r.disc ? (r.gross - r.disc - r.cogs) / (r.gross - r.disc) * 100 : 0) }], [...rows].reverse(),
