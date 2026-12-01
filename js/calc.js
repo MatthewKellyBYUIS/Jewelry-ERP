@@ -221,3 +221,83 @@ function pickRange(u) {       // u = {range, from, to}
 }
 const rangeCtl = (model, u) => sel(model + '.range', RANGES, u.range, 'data-render') +
   (u.range === 'custom' ? ` ${inp(model + '.from', u.from, 'type="date" data-render')} to ${inp(model + '.to', u.to, 'type="date" data-render')}` : '');
+
+/* ---------------- Stock planner: 4-week forecast + rebalancing suggestions ----------------
+   Forecast: 4-week weighted moving average of units sold (last full week x4, then x3, x2, x1), so it follows
+   the current season. Each store's walk-in demand = item forecast x that store's share of sales in the last
+   4 weeks. Suggestions cover open sales orders plus the next P days (review period from Ordering Rules):
+   move spare stock from the workshop (or another store) first; anything still short becomes a build or a purchase. */
+function planner() {
+  const t = S.today, P = Math.max(1, N(S.settings.review_period_days) || 14);
+  const hub = S.locations.find(l => /workshop|warehouse/i.test(l.kind || '')) || S.locations[0];
+  const stores = S.locations.filter(l => l.id !== hub.id);
+  const wkStart = k => addDays(t, -7 * k);                       // start of the k-th full week back (k = 1 is the last 7 days)
+  const sellable = S.items.filter(i => i.active && i.sellable);
+  const sold = {}; for (const r of D.sales) if (r.d >= wkStart(8) && r.d < t) { const k = Math.floor((diffDays(t, r.d) - 1) / 7) + 1; (sold[r.i] ??= Array(9).fill(0))[k] += r.q; }
+  // share of sales by location over the last 4 weeks
+  const locSub = {}; let allSub = 0;
+  for (const [d, l, , sub] of S.sales_loc_daily) if (d >= wkStart(4) && d < t) { locSub[l] = (locSub[l] || 0) + N(sub); allSub += N(sub); }
+  const share = l => allSub > 0 ? (locSub[l] || 0) / allSub : 1 / S.locations.length;
+  const carries = (i, l) => D.inv[i] && Object.prototype.hasOwnProperty.call(D.inv[i], l);
+  const soNums = (i, l) => D.openSO.filter(o => o.location_id === l && o.lines.some(x => x.item_id === i)).map(o => o.number);
+
+  const items = sellable.map(it => {
+    const w = sold[it.id] || Array(9).fill(0);
+    const wma = (4 * w[1] + 3 * w[2] + 2 * w[3] + 1 * w[4]) / 10;   // weekly forecast
+    const daily = wma / 7;
+    const onHand = D.onHand(it.id), incoming = (D.onOrder[it.id] || 0) + (D.wip[it.id] || 0), openSO = D.soDem[it.id] || 0;
+    const avail = onHand + incoming - openSO;
+    let outWeek = null;
+    for (let k = 1; k <= 4; k++) if (outWeek === null && avail - wma * k < 0) outWeek = k;
+    if (avail <= 0) outWeek = 1;
+    const coverDays = daily > 0 ? Math.max(0, avail) / daily : Infinity;
+    const runout = isFinite(coverDays) ? addDays(t, Math.floor(coverDays)) : null;
+    const replenishBy = addDays(t, N(it.lead_time_days));
+    return { it, hist: w, wma, daily, onHand, incoming, openSO, avail, end4: avail - wma * 4, outWeek, runout,
+      urgent: runout !== null && runout < replenishBy };
+  });
+
+  // rebalancing
+  const actions = [];
+  for (const f of items) {
+    const i = f.it.id;
+    const st = stores.filter(l => carries(i, l.id)).map(l => {
+      const orders = D.soDemLoc[i + ':' + l.id] || 0, fc = Math.ceil(f.daily * share(l.id) * P), have = D.qtyAt(i, l.id);
+      const need = orders + fc;
+      return { l, orders, fc, have, need, short: Math.max(0, need - have), spare: Math.max(0, have - need),
+        back: Math.max(0, orders - have), daysLeft: f.daily * share(l.id) > 0 ? Math.max(0, have - orders) / (f.daily * share(l.id)) : Infinity };
+    });
+    const hubOrders = D.soDemLoc[i + ':' + hub.id] || 0;
+    const src = [{ l: hub, left: Math.max(0, D.qtyAt(i, hub.id) - hubOrders) }, ...st.filter(s => s.spare > 0).map(s => ({ l: s.l, left: s.spare }))];
+    let uncovered = Math.max(0, hubOrders - D.qtyAt(i, hub.id));
+    // act on a store when it is backordered or will run out within half the review period, then top it up for the full period
+    for (const s of st.filter(x => x.short > 0 && (x.back > 0 || x.daysLeft < P / 2)).sort((a, b) => b.back - a.back || a.daysLeft - b.daysLeft)) {
+      let need = s.short;
+      for (const so of src) {
+        if (need <= 0) break;
+        if (so.l.id === s.l.id || so.left <= 0) continue;
+        const q = Math.min(need, so.left); so.left -= q; need -= q;
+        const nums = soNums(i, s.l.id);
+        const why = s.back > 0 ? `${s.l.name} is backordered ${qty(s.back)} on ${nums.join(', ')}` + (s.fc ? ` and expects to sell about ${qty(s.fc)} in the next ${P} days` : '')
+          : `${s.l.name} has ${qty(s.have)}${s.orders ? ` (${qty(s.orders)} promised on ${nums.join(', ')})` : ''}, enough for about ${qty(Math.floor(s.daysLeft))} day(s); it expects to sell about ${qty(s.fc)} in the next ${P} days`;
+        actions.push({ kind: 'move', item: f.it, from: so.l, to: s.l, qty: q, why, rank: s.back > 0 ? 0 : 1, days: s.daysLeft });
+      }
+      uncovered += need;
+    }
+    const gap = Math.ceil(uncovered - f.incoming);
+    if (gap > 0) {
+      const make = D.isParent(i), lot = f.it.lot_policy === 'FOQ' ? Math.max(1, N(f.it.lot_qty)) : 1;
+      const q = make ? gap : Math.ceil(gap / lot) * lot;
+      actions.push({ kind: make ? 'build' : 'buy', item: f.it, qty: q, rank: 2, days: 0,
+        why: `Moving stock can't cover it: ${qty(uncovered)} short across open orders and the next ${P} days of sales` + (f.incoming ? `, after ${qty(f.incoming)} already incoming` : '') });
+    }
+  }
+  actions.sort((a, b) => a.rank - b.rank || a.days - b.days || a.item.name.localeCompare(b.item.name));
+
+  // chart: last 8 weeks actual + next 4 weeks forecast (units, all items sold to customers)
+  const chart = [];
+  for (let k = 8; k >= 1; k--) chart.push({ l: `Week of ${fshort(wkStart(k))}`, s: fshort(wkStart(k)), v: sum(items, f => f.hist[k]) });
+  const totalW = sum(items, f => f.wma);
+  for (let k = 0; k < 4; k++) chart.push({ l: `Forecast · week of ${fshort(addDays(t, 7 * k))}`, s: fshort(addDays(t, 7 * k)), v: Math.round(totalW), f: true });
+  return { P, hub, stores, share, items, actions, chart, totalW, revenue4: sum(items, f => f.wma * 4 * N(f.it.price)) };
+}
