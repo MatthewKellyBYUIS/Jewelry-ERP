@@ -372,23 +372,107 @@ const SUP_FIELDS = [{ k: 'name', label: 'Supplier name' }, { k: 'contact_name', 
   { k: 'active', label: 'Active', opts: [['true', 'Yes'], ['false', 'No']] }, { k: 'notes', label: 'Notes', wide: true }];
 const verdictTone = v => ({ Keep: 'ok', Watch: 'warn', Replace: 'bad' }[v] || '');
 const meter = (v, good = 90, ok = 75) => `<div class="meter"><i class="${v >= good ? '' : v >= ok ? 'warn' : 'bad'}" style="width:${Math.max(0, Math.min(100, v))}%"></i></div>`;
+/* ---- supplier scorecards (presentation of D.score; the scoring itself lives in calc.js) ---- */
+const SC_TONE = { Keep: '#0F7A4A', Watch: '#C98A0B', Replace: '#B4233A', New: '#8A97AB' };
+function scGauge(v, verdict, size = 76) {
+  const r = size / 2 - 7, C = 2 * Math.PI * r, f = v == null ? 0 : Math.max(0, Math.min(100, v)) / 100;
+  return `<svg class="sc-gauge" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" class="tr"/>
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" class="ar" style="stroke:${SC_TONE[verdict] || SC_TONE.New};stroke-dasharray:${(C * f).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 ${size / 2} ${size / 2})"/>
+    <text x="50%" y="${size / 2 + 2}" text-anchor="middle" class="v">${v ?? '—'}</text><text x="50%" y="${size / 2 + 15}" text-anchor="middle" class="u">${v == null ? 'no history' : 'of 100'}</text></svg>`;
+}
+const scBar = (v, target, good, ok) => `<div class="sc-bar"><i class="${v >= good ? '' : v >= ok ? 'warn' : 'bad'}" style="width:${Math.max(0, Math.min(100, v))}%"></i><b style="left:${target}%" title="Target ${target}%"></b></div>`;
+function scDeliveries(s) {
+  const done = S.purchase_orders.filter(p => p.supplier_id === s.id && (p.status === 'Received' || p.status === 'Closed') && p.received_date && p.sent_at)
+    .sort((a, b) => a.received_date < b.received_date ? -1 : a.received_date > b.received_date ? 1 : a.id - b.id).slice(-12);
+  return done.map(p => { const late = diffDays(p.received_date, p.expected_date);
+    return `<i class="${late > 0 ? 'late' : ''}" title="${esc(p.number)}: received ${fshort(p.received_date)}, expected ${fshort(p.expected_date)}${late > 0 ? ` (${late} day(s) late)` : ' (on time)'}"></i>`; }).join('');
+}
+function scWhy(s, c) {
+  if (!c.n) return 'No purchase orders received yet, so there is nothing to score. It gets a rating after its first delivery.';
+  const issues = [];
+  if (c.onTimePct < 90) issues.push(`delivers on time only ${pct(c.onTimePct, 0)} of the time (target 90%)`);
+  if (c.fillPct < 98) issues.push(`ships ${pct(c.fillPct)} of what is ordered (target 98%)`);
+  if (c.avgLT > c.quoted + 0.5) issues.push(`takes ${num(c.avgLT - c.quoted, 1)} days longer than its quoted ${c.quoted}-day lead time`);
+  const items = S.items.filter(i => i.supplier_id === s.id).length;
+  const next = { Keep: 'Keep as a preferred supplier.', Watch: 'Monitor closely and raise it at the next supplier review.', Replace: `Line up an alternative source for its ${items} item(s).` }[c.verdict] || '';
+  const why = c.rating >= 88
+    ? (issues.length ? `Score ${c.rating} clears the Keep line (88), though it ${issues.join(', and ')}.` : `Score ${c.rating}: it meets every target, on time, complete and within its quoted lead time.`)
+    : `Score ${c.rating} is below the Keep line (88): it ${issues.join(', and ') || 'falls short on its weighted measures'}.`;
+  return `${why} <b>Next step:</b> ${next}`;
+}
+function scMatrix(rated) {
+  if (!rated.length) return '<div class="empty">No received purchase orders yet.</div>';
+  const W = 560, H = 330, L = 54, R = 18, T = 12, B = 40, maxX = Math.max(1, ...rated.map(s => D.score[s.id].spend)) * 1.12;
+  const minY = Math.min(60, Math.floor(Math.min(...rated.map(s => D.score[s.id].rating)) / 10) * 10 - 5), maxY = 104, K = 88, split = T + 0.42 * (H - T - B);
+  const X = v => L + v / maxX * (W - L - R);
+  const Y = v => v >= K ? split - (v - K) / (maxY - K) * (split - T) : split + (K - v) / (K - minY) * (H - B - split);   // more room above the Keep line, where good suppliers cluster
+  const spends = rated.map(s => D.score[s.id].spend).sort((a, b) => a - b), mid = spends[Math.floor(spends.length / 2)];
+  const xm = X(mid), ym = Y(88), maxN = Math.max(1, ...rated.map(s => D.score[s.id].n));
+  const yt = []; for (let v = Math.ceil(minY / 10) * 10; v <= 80; v += 10) yt.push(v); yt.push(88, 100);
+  const step = [1e3, 2e3, 2.5e3, 5e3, 1e4, 2e4, 2.5e4, 5e4, 1e5, 2e5, 2.5e5, 5e5].find(x => x >= maxX / 4) || 1e6, xt = []; for (let v = 0; v <= maxX; v += step) xt.push(v);
+  // label corner: 'tl' | 'tr' | 'bl' | 'br' inside each quadrant
+  const quad = (x, y, w, h, t, sub, cls, at) => { const right = at[1] === 'r', bottom = at[0] === 'b', tx = right ? x + w - 8 : x + 8, ty = bottom ? y + h - 22 : y + 15, a = right ? 'end' : 'start';
+    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" class="q ${cls}"/><text x="${tx}" y="${ty}" text-anchor="${a}" class="qt">${t}</text><text x="${tx}" y="${ty + 13}" text-anchor="${a}" class="qs">${sub}</text>`; };
+  return `<svg class="sc-matrix" viewBox="0 0 ${W} ${H}" role="img" aria-label="Supplier performance matrix: spend versus overall score">
+    ${quad(xm, T, W - R - xm, ym - T, 'Strategic partners', 'high spend · strong score', 'g', 'tr')}${quad(L, T, xm - L, ym - T, 'Reliable, low spend', 'room to give them more', 'b', 'bl')}
+    ${quad(xm, ym, W - R - xm, H - B - ym, 'Fix or replace', 'high spend at risk', 'r', 'br')}${quad(L, ym, xm - L, H - B - ym, 'Low priority', 'small spend · weak score', 'n', 'tl')}
+    ${yt.filter(v => v !== 88).map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="gl"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end" class="ax">${v}</text>`).join('')}
+    ${xt.map(v => `<text x="${X(v)}" y="${H - B + 16}" text-anchor="middle" class="ax">$${v >= 1000 ? (v / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 }) + 'k' : v}</text>`).join('')}
+    <line x1="${L}" x2="${W - R}" y1="${ym}" y2="${ym}" class="ref"/><text x="${L - 8}" y="${ym + 4}" text-anchor="end" class="reft">88</text>
+    <text x="${(L + W - R) / 2}" y="${H - 6}" text-anchor="middle" class="axl">Amount purchased →</text><text transform="translate(14 ${(T + H - B) / 2}) rotate(-90)" text-anchor="middle" class="axl">Overall score →</text>
+    ${rated.map(s => { const c = D.score[s.id], x = X(c.spend), y = Y(c.rating), r = 7 + 9 * Math.sqrt(c.n / maxN), right = x > W - 170;
+      return `<g class="pt"><title>${esc(s.name)}: score ${c.rating}, ${money(c.spend)} purchased, ${c.n} PO(s)</title><circle cx="${x}" cy="${y}" r="${r.toFixed(1)}" style="fill:${SC_TONE[c.verdict]}"/>
+        <text x="${right ? x - r - 6 : x + r + 6}" y="${y + 4}" text-anchor="${right ? 'end' : 'start'}" class="pl">${esc(s.name)}</text></g>`; }).join('')}</svg>`;
+}
+function scorecardsHtml() {
+  const ranked = [...S.suppliers].sort((a, b) => (D.score[b.id].rating ?? -1) - (D.score[a.id].rating ?? -1));
+  const rated = ranked.filter(s => D.score[s.id].n), sc = s => D.score[s.id];
+  const nPO = sum(rated, s => sc(s).n), onTime = nPO ? sum(rated, s => sc(s).onTimePct * sc(s).n / 100) / nPO * 100 : null;
+  const fill = nPO ? sum(rated, s => sc(s).fillPct * sc(s).n) / nPO : null, spend = sum(ranked, s => sc(s).spend);
+  const risk = ranked.filter(s => sc(s).verdict === 'Watch' || sc(s).verdict === 'Replace'), riskSpend = sum(risk, s => sc(s).spend);
+  const count = v => ranked.filter(s => sc(s).verdict === v).length;
+  const kpis = `<div class="kpis">
+      <div class="kpi"><div class="l">Suppliers scored</div><div class="v">${rated.length}<small class="sc-of"> of ${ranked.length}</small></div><div class="s">${count('Keep')} keep · ${count('Watch')} watch · ${count('Replace')} replace</div></div>
+      <div class="kpi"><div class="l">On-time delivery, all suppliers</div><div class="v">${onTime == null ? '—' : pct(onTime, 0)}</div><div class="s">across ${nPO} received purchase orders</div></div>
+      <div class="kpi"><div class="l">Fill rate, all suppliers</div><div class="v">${fill == null ? '—' : pct(fill)}</div><div class="s">received ÷ ordered</div></div>
+      <div class="kpi"><div class="l">Total purchased</div><div class="v">${money(spend)}</div><div class="s">from received purchase orders</div></div>
+      <div class="kpi"><div class="l">Spend with Watch / Replace</div><div class="v">${money(riskSpend)}</div><div class="s">${spend ? pct(riskSpend / spend * 100, 0) : '0%'} of spend · ${risk.length} supplier(s)</div></div></div>`;
+  const how = `<div class="card"><h2>How the score works</h2>
+      <div class="sc-weights"><span style="flex:45" class="w1">On-time delivery <b>45%</b></span><span style="flex:30" class="w2">Fill rate <b>30%</b></span><span style="flex:25" class="w3">Lead time <b>25%</b></span></div>
+      <ul class="sc-how"><li><b>On-time delivery:</b> share of received POs that arrived by their expected date.</li><li><b>Fill rate:</b> units received ÷ units ordered.</li><li><b>Lead-time adherence:</b> quoted lead time ÷ actual average lead time (capped at 100%).</li></ul>
+      <div class="sc-scale"><div class="z r"><b>Replace</b><span>below 75</span></div><div class="z w"><b>Watch</b><span>75 – 87</span></div><div class="z g"><b>Keep</b><span>88 and above</span></div></div>
+      <p class="muted small" style="margin:10px 0 0">Every measure is calculated from purchase-order history: nothing is typed in by hand.</p></div>`;
+  const league = `<div class="card flush"><div class="cardhead"><h2>Supplier ranking</h2><span class="muted small">Sorted by overall score</span></div>${table([
+      { h: '#', c: s => sc(s).n ? `<span class="sc-rank">${rated.indexOf(s) + 1}</span>` : '' },
+      { h: 'Supplier', c: s => `<b>${esc(s.name)}</b><div class="muted small">${esc(s.address || '')}</div>` },
+      { h: 'Overall score', c: s => sc(s).n ? `<div class="sc-mini"><b>${sc(s).rating}</b><span><i style="width:${sc(s).rating}%;background:${SC_TONE[sc(s).verdict]}"></i></span></div>` : '<span class="muted">—</span>' },
+      { h: 'Decision', c: s => badge(sc(s).verdict, verdictTone(sc(s).verdict)) },
+      { h: 'POs received', cls: 'num', c: s => sc(s).n }, { h: 'On-time delivery', cls: 'num', c: s => sc(s).n ? pct(sc(s).onTimePct, 0) : '—' },
+      { h: 'Lead time<br><small>actual / quoted</small>', cls: 'num', c: s => (sc(s).n ? num(sc(s).avgLT, 1) : '—') + ' / ' + s.lead_time_days + ' d' },
+      { h: 'Fill rate', cls: 'num', c: s => sc(s).n ? pct(sc(s).fillPct) : '—' }, { h: 'Owed', cls: 'num', c: s => money(sc(s).owed) }, { h: 'Next due', c: s => `<span class="nowrap">${fdate(sc(s).nextDue)}</span>` }], ranked, { cls: 'sc-league' })}</div>`;
+  const cards = ranked.map(s => { const c = sc(s), tone = SC_TONE[c.verdict] || SC_TONE.New;
+    const pOn = c.n ? 0.45 * c.onTimePct : 0, pFill = c.n ? 0.30 * c.fillPct : 0, pLead = c.n ? 0.25 * c.ltAdh : 0, dl = c.avgLT - c.quoted;
+    return `<div class="sc-card" style="--tone:${tone}">
+      <div class="sc-top">${scGauge(c.rating, c.verdict)}<div class="sc-id"><div class="sc-name"><h3>${esc(s.name)}</h3>${badge(c.verdict, verdictTone(c.verdict))}</div>
+        <div class="muted small">${esc(s.address || '')}${s.notes ? ' · ' + esc(s.notes) : ''}</div>
+        <div class="sc-sub">${c.rating ?? '—'} / 100 overall · ${c.n} PO(s) received · ${money(c.spend)} purchased</div></div></div>
+      ${c.n ? `<div class="sc-break"><div class="sc-stack"><i class="w1" style="width:${pOn}%"></i><i class="w2" style="width:${pFill}%"></i><i class="w3" style="width:${pLead}%"></i></div>
+          <div class="sc-leg"><span><i class="w1"></i>On-time ${num(pOn, 1)}/45</span><span><i class="w2"></i>Fill ${num(pFill, 1)}/30</span><span><i class="w3"></i>Lead time ${num(pLead, 1)}/25</span></div></div>
+        <div class="sc-metrics">
+          <div class="sc-m"><div class="sc-mh"><span>On-time delivery</span><b>${pct(c.onTimePct, 0)}</b></div>${scBar(c.onTimePct, 90, 90, 75)}</div>
+          <div class="sc-m"><div class="sc-mh"><span>Fill rate (received ÷ ordered)</span><b>${pct(c.fillPct)}</b></div>${scBar(c.fillPct, 98, 98, 93)}</div>
+          <div class="sc-m"><div class="sc-mh"><span>Lead time: actual ${num(c.avgLT, 1)} d vs quoted ${c.quoted} d</span><b class="${dl > 0.5 ? 'neg' : 'up'}">${Math.abs(dl) < 0.05 ? '' : dl > 0 ? '+' : '−'}${num(Math.abs(dl), 1)} d</b></div>${scBar(c.ltAdh, 95, 95, 85)}</div></div>
+        <div class="sc-dl"><span>Recent deliveries <small>oldest → newest</small></span><div class="sc-dots">${scDeliveries(s)}</div></div>` : ''}
+      <div class="sc-why"><b>Why ${esc(c.verdict === 'New' ? 'no score yet' : c.verdict)}:</b> ${scWhy(s, c)}</div>
+      <div class="sc-foot"><div><span>Open POs</span><b>${c.open}${c.lateOpen ? ` <em class="neg">(${c.lateOpen} late)</em>` : ''}</b></div><div><span>Owed (Net ${s.terms_days})</span><b>${money(c.owed)}</b></div>
+        <div><span>Past due</span><b class="${c.overdue > 0 ? 'neg' : ''}">${money(c.overdue)}</b></div><div><span>Next payment</span><b>${fdate(c.nextDue)}</b></div></div></div>`; }).join('');
+  return `${kpis}<div class="grid g23"><div class="card"><div class="cardhead"><h2>Supplier performance matrix</h2><span class="muted small">Bubble size = POs received · color = decision · dashed line = Keep (88)</span></div>${scMatrix(rated)}</div>${how}</div>
+    ${league}<div class="sc-grid">${cards}</div>`;
+}
 PAGES.suppliers = () => {
   const u = UI.sup ??= { tab: 'score' }; let body;
-  if (u.tab === 'score') {
-    const ranked = [...S.suppliers].sort((a, b) => (D.score[b.id].rating ?? -1) - (D.score[a.id].rating ?? -1));
-    body = `<div class="note">Every measure is calculated from purchase-order history. Overall rating = 45% on-time delivery + 30% fill rate + 25% lead-time adherence (quoted ÷ actual). <b>Keep</b> 88 and above · <b>Watch</b> 75-87 · <b>Replace</b> below 75.</div>
-      <div class="card flush">${table([{ h: 'Supplier', c: s => `<b>${esc(s.name)}</b>` }, { h: 'Rating', cls: 'num', c: s => D.score[s.id].rating ?? '—' }, { h: 'Decision', c: s => badge(D.score[s.id].verdict, verdictTone(D.score[s.id].verdict)) },
-        { h: 'POs received', cls: 'num', c: s => D.score[s.id].n }, { h: 'On-time delivery', cls: 'num', c: s => D.score[s.id].n ? pct(D.score[s.id].onTimePct, 0) : '—' },
-        { h: 'Avg actual lead time', cls: 'num', c: s => D.score[s.id].n ? num(D.score[s.id].avgLT, 1) + ' d' : '—' }, { h: 'Quoted', cls: 'num', c: s => s.lead_time_days + ' d' },
-        { h: 'Fill rate', cls: 'num', c: s => D.score[s.id].n ? pct(D.score[s.id].fillPct) : '—' }, { h: 'Owed', cls: 'num', c: s => money(D.score[s.id].owed) }, { h: 'Next due', c: s => fdate(D.score[s.id].nextDue) }], ranked)}</div>
-      <div class="score">${ranked.map(s => { const c = D.score[s.id]; return `<div class="card"><div class="cardhead"><h2>${esc(s.name)}</h2>${badge(c.verdict, verdictTone(c.verdict))}</div>
-        <div><span class="big">${c.rating ?? '—'}</span> <span class="muted">/ 100 overall · ${c.n} PO(s) received · ${money(c.spend)} purchased</span></div>
-        ${c.n ? `<div class="m"><span>On-time delivery</span><b>${pct(c.onTimePct, 0)}</b>${meter(c.onTimePct)}
-          <span>Fill rate (received ÷ ordered)</span><b>${pct(c.fillPct)}</b>${meter(c.fillPct, 98, 93)}
-          <span>Lead time: actual ${num(c.avgLT, 1)} d vs quoted ${c.quoted} d</span><b class="${c.avgLT > c.quoted + 0.5 ? 'neg' : 'up'}">${c.avgLT - c.quoted >= 0 ? '+' : ''}${num(c.avgLT - c.quoted, 1)} d</b>${meter(c.ltAdh, 95, 85)}</div>` : '<p class="muted">No received purchase orders yet.</p>'}
-        <div class="m"><span>Open POs</span><b>${c.open}${c.lateOpen ? ` (${c.lateOpen} late)` : ''}</b><span>Amount owed (Net ${s.terms_days})</span><b>${money(c.owed)}</b>
-          <span>Past due</span><b class="${c.overdue > 0 ? 'neg' : ''}">${money(c.overdue)}</b><span>Next payment due</span><b>${fdate(c.nextDue)}</b></div></div>`; }).join('')}</div>`;
-  } else if (u.tab === 'pay') {
+  if (u.tab === 'score') body = scorecardsHtml();
+  else if (u.tab === 'pay') {
     const rows = S.purchase_orders.filter(p => !p.paid_at && p.first_receipt_date).sort((a, b) => a.due_date < b.due_date ? -1 : 1);
     body = `<div class="kpis"><div class="kpi"><div class="l">Total owed to suppliers</div><div class="v">${money(sum(rows, poRecValue))}</div></div>
         <div class="kpi"><div class="l">Past due</div><div class="v">${money(sum(rows.filter(p => p.due_date < S.today), poRecValue))}</div></div>
