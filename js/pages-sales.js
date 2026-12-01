@@ -43,6 +43,8 @@ function buildAlerts() {
   if (bad.length) A.push({ tone: '', t: `${bad.length} supplier(s) are rated "Replace"`, s: bad.map(s => `${s.name} (${D.score[s.id].rating}/100)`).join(' · '), to: 'suppliers', a: 'Scorecards' });
   const due = D.openSO.filter(o => o.required_date <= addDays(t, 3));
   if (due.length) A.push({ tone: 'info', t: `${due.length} sales order(s) are due within 3 days`, s: due.map(o => `${o.number} (${fshort(o.required_date)})`).join(' · '), to: 'orders', a: 'Fulfill' });
+  const mv = planner().actions.filter(a => a.kind === 'move');
+  if (mv.length) A.push({ tone: 'info', t: `Stock planner: ${mv.length} transfer(s) would prevent store shortages`, s: mv.slice(0, 3).map(a => `${qty(a.qty)} × ${a.item.name} → ${a.to.code}`).join(' · '), to: 'inventory', a: 'Stock planner', act: 'plan.open' });
   const waiting = S.production_orders.filter(w => w.status === 'Planned');
   if (waiting.length) A.push({ tone: 'info', t: `${waiting.length} production order(s) are waiting for components to be issued`, s: waiting.map(w => `${w.number}: ${qty(w.qty_planned)} × ${D.item[w.item_id].name}`).join(' · '), to: 'production', a: 'Production' });
   return A;
@@ -65,7 +67,7 @@ PAGES.dashboard = () => {
       <div class="kpi"><div class="l">Open sales orders</div><div class="v">${D.openSO.length}</div><div class="s">${money(sum(D.openSO, soValue))} to fulfill</div></div>
     </div>
     <div class="grid g23">
-      <div class="card"><h2>Needs attention</h2>${alerts.length ? alerts.map(a => `<div class="alert"><span class="dot ${a.tone}"></span><div class="x"><b>${esc(a.t)}</b><small>${esc(a.s)}</small></div><button class="btn sm" data-act="go" data-to="${a.to}">${a.a}</button></div>`).join('') : '<div class="empty">All clear. No exceptions right now.</div>'}</div>
+      <div class="card"><h2>Needs attention</h2>${alerts.length ? alerts.map(a => `<div class="alert"><span class="dot ${a.tone}"></span><div class="x"><b>${esc(a.t)}</b><small>${esc(a.s)}</small></div><button class="btn sm" data-act="${a.act || 'go'}" data-to="${a.to}">${a.a}</button></div>`).join('') : '<div class="empty">All clear. No exceptions right now.</div>'}</div>
       <div class="card"><h2>Top sellers · last 30 days (units)</h2>${hbars(tops)}</div>
     </div>
     <div class="card"><h2>Net sales ($) by day · last 30 days</h2>${bars(days)}</div>`;

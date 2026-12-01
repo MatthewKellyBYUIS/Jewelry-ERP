@@ -41,8 +41,62 @@ PAGES.inventory = () => {
     <p class="muted small">Incoming = open purchase orders plus open production orders. Backordered = open sales order quantity that the order's location cannot cover. Est. available uses the next open purchase/production order, otherwise today plus the item's lead time.</p>`;
   return head('Inventory Management', 'On-hand quantity by item and location, transfers between locations, and adjustments with a reason code. Click an item name to see its full stock ledger.',
       `<button class="btn" data-act="inv.transfer">Transfer stock</button><button class="btn primary" data-act="inv.adjust">Adjust / cycle count</button>`) +
-    tabs('inv.tab', [['stock', 'Stock by location'], ['txns', 'Recent stock movements']], u.tab) +
-    (u.tab === 'stock' ? stock : `<div class="card flush">${txnTable(S.txns)}</div>`);
+    tabs('inv.tab', [['stock', 'Stock by location'], ['txns', 'Recent stock movements'], ['plan', 'Stock planner']], u.tab) +
+    (u.tab === 'stock' ? stock : u.tab === 'plan' ? plannerHtml() : `<div class="card flush">${txnTable(S.txns)}</div>`);
+};
+
+/* ---------------- Stock planner (Inventory tab) ---------------- */
+function plannerHtml() {
+  const pl = planner(), moves = pl.actions.filter(a => a.kind === 'move'), other = pl.actions.filter(a => a.kind !== 'move');
+  const short = pl.items.filter(f => f.outWeek !== null);
+  const actBtn = a => a.kind === 'move'
+    ? `<button class="btn sm primary" data-act="plan.move" data-id="${a.item.id}" data-from="${a.from.id}" data-to="${a.to.id}" data-qty="${a.qty}">Create transfer</button>`
+    : a.kind === 'build' ? `<button class="btn sm" data-act="prod.new" data-item="${a.item.id}" data-qty="${a.qty}">Create production order</button>`
+    : `<button class="btn sm" data-act="plan.buy" data-id="${a.item.id}" data-qty="${a.qty}">Create purchase order</button>`;
+  const what = a => a.kind === 'move' ? `Move <b>${qty(a.qty)}</b> ${esc(a.item.name)} · ${esc(a.from.code)} → ${esc(a.to.code)}`
+    : a.kind === 'build' ? `Build <b>${qty(a.qty)}</b> ${esc(a.item.name)} at ${esc(pl.hub.code)}`
+    : `Order <b>${qty(a.qty)}</b> ${esc(a.item.name)} from ${esc(D.sup[a.item.supplier_id]?.name || 'the supplier')}`;
+  const tag = a => a.kind === 'move' ? '<span class="badge info">Transfer</span>' : a.kind === 'build' ? '<span class="badge warn">Build</span>' : '<span class="badge warn">Buy</span>';
+  const outCell = f => f.outWeek === null ? '<span class="badge ok">Covered</span>'
+    : `<span class="badge ${f.urgent ? 'bad' : 'warn'}">${f.avail <= 0 ? 'Short now' : 'Week ' + f.outWeek}</span>${f.urgent ? '<br><small class="muted">sooner than its lead time</small>' : ''}`;
+  return `<div class="kpis">
+      <div class="kpi"><div class="l">Forecast, next 4 weeks</div><div class="v">${qty(Math.round(pl.totalW * 4))} units</div><div class="s">about ${money(pl.revenue4)} at list price</div></div>
+      <div class="kpi"><div class="l">Stock moves suggested</div><div class="v">${moves.length}</div><div class="s">${qty(sum(moves, a => a.qty))} units between locations</div></div>
+      <div class="kpi"><div class="l">Builds or purchases needed</div><div class="v">${other.length}</div><div class="s">when moving stock isn't enough</div></div>
+      <div class="kpi"><div class="l">Items to restock within 4 weeks</div><div class="v">${short.length}</div><div class="s">of ${pl.items.length} items sold to customers</div></div></div>
+    <div class="grid g23">
+      <div class="card"><h2>Units sold per week: last 8 weeks and 4-week forecast</h2>${bars(pl.chart, v => qty(v))}
+        <p class="muted small" style="margin-top:10px"><span class="legend-sw"></span> Actual &nbsp; <span class="legend-sw fc"></span> Forecast. Forecast = weighted moving average of the last 4 weeks (last week counts 4×, then 3×, 2×, 1×), so it follows the current season.</p></div>
+      <div class="card"><h2>How suggestions are made</h2>
+        <ol class="small" style="margin:0;padding-left:18px;line-height:1.6">
+          <li>Each store's expected sales = item forecast × the store's share of sales in the last 4 weeks (${pl.stores.map(l => `${esc(l.code)} ${Math.round(pl.share(l.id) * 100)}%`).join(', ')}).</li>
+          <li>A store gets a suggestion when it is backordered or will run out within ${Math.floor(pl.P / 2)} days, and is topped up for its open sales orders plus the next <b>${pl.P} days</b> of sales (the review period in Ordering Rules).</li>
+          <li>Short stores get stock moved from the ${esc(pl.hub.name)} first, then from another store with extra.</li>
+          <li>Whatever moving can't cover becomes a build (items we make) or a purchase (items we buy), after subtracting what's already incoming.</li></ol></div></div>
+    <div class="card flush"><div class="cardhead"><h2>Suggested actions</h2><span class="muted small">Click a button to open the order with everything filled in, then confirm.</span></div>
+      ${table([{ h: 'Action', c: tag }, { h: 'What to do', c: what }, { h: 'Why', c: a => `<span class="small">${esc(a.why)}</span>` }, { h: '', c: actBtn }],
+        pl.actions, { empty: 'No action needed. Every store has enough for its open orders and the next ' + pl.P + ' days of expected sales.' })}</div>
+    <div class="card flush"><div class="cardhead"><h2>4-week forecast by item</h2><span class="muted small">Items sold to customers</span></div>
+      ${table([{ h: 'Item', c: f => itemCell(f.it, `<b>${esc(f.it.name)}</b><br><small class="muted">${esc(f.it.sku)}</small>`) },
+        { h: 'Sold last 4 wks', cls: 'num', c: f => qty(f.hist[1] + f.hist[2] + f.hist[3] + f.hist[4]) },
+        { h: 'Forecast / week', cls: 'num', c: f => num(f.wma, 1) }, { h: 'Next 4 weeks', cls: 'num', c: f => qty(Math.round(f.wma * 4)) },
+        { h: 'On hand', cls: 'num', c: f => qty(f.onHand) }, { h: 'Incoming', cls: 'num', c: f => f.incoming ? qty(f.incoming) : '' },
+        { h: 'Open orders', cls: 'num', c: f => f.openSO ? qty(f.openSO) : '' },
+        { h: 'Left after 4 wks', cls: 'num', c: f => `<span class="${f.end4 < 0 ? 'neg bold' : ''}">${qty(Math.round(f.end4))}</span>` },
+        { h: 'Without new stock, runs short', c: outCell }], [...pl.items].sort((a, b) => (a.outWeek ?? 9) - (b.outWeek ?? 9) || b.wma - a.wma))}</div>
+    <p class="muted small">Left after 4 wks = on hand + incoming − open sales orders − 4 weeks of forecast sales. "Sooner than its lead time" means it runs short before a new build or delivery could arrive.</p>`;
+}
+ACT['plan.open'] = () => { (UI.inv ??= { tab: 'stock', q: '', kind: '', low: false }).tab = 'plan'; closeModal(); go('inventory'); };
+ACT['plan.move'] = d => {
+  ACT['inv.transfer']({ id: d.id });
+  Object.assign(UI.m, { from: +d.from, to: +d.to, qty: +d.qty, note: 'Stock planner suggestion' });
+  renderModal();
+};
+ACT['plan.buy'] = d => {
+  const it = D.item[d.id]; if (!it) return;
+  ACT['po.new']();
+  Object.assign(UI.m, { sup: it.supplier_id || '', lines: [{ item_id: it.id, qty: +d.qty }] });
+  renderModal();
 };
 SCAN.inventory = item => ACT['inv.scanmenu']({ id: item.id });
 ACT['inv.scanmenu'] = d => {
