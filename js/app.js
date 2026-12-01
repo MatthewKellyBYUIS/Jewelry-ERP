@@ -260,7 +260,8 @@ function drawBarcodes(root = document) {
 function loginShowcase() {   // decorative brand panel (pure presentation)
   const pics = ['NK-ICEY', 'BR-TEN', 'RG-CHMP', 'ER-STUD'].map(sku => prodImg({ sku, name: '' }, 'show')).join('');
   return `<aside class="showcase" aria-hidden="true"><div class="facets"></div><div class="show-copy"><h2>Fine jewelry for Cougar fans</h2>
-    <p>Handmade in our Provo workshop. One system runs the counter, the bench, the stockroom and the books.</p></div><div class="show-grid">${pics}</div></aside>`;
+    <p>Handmade in our Provo workshop. One system runs the counter, the bench, the stockroom and the books.</p>
+    <img class="team-photo" src="assets/team/iced-out-cougs-team.jpg" alt="The Iced-Out Cougs team" width="1200" height="676"></div><div class="show-grid">${pics}</div></aside>`;
 }
 function renderLogin(msg = '', kind = '') {
   const u = UI.login ??= { tab: 'in', role: 'customer' };

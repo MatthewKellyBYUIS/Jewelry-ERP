@@ -224,6 +224,7 @@ table.mrp td.late { background: var(--garnet-bg) !important; color: var(--garnet
 .show-copy { position: relative; max-width: 660px; }
 .show-copy h2 { font: 600 52px/1.02 var(--serif); color: #fff; margin: 0 0 16px; letter-spacing: -.3px; }
 .show-copy p { color: #C9D3E2; font-size: 15.5px; line-height: 1.6; margin: 0; max-width: 440px; }
+.team-photo { display: block; width: 100%; max-width: 640px; height: auto; margin-top: 24px; border-radius: 16px; border: 1px solid rgba(255,255,255,.18); box-shadow: 0 18px 40px rgba(4,10,28,.45); }
 .show-grid { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; max-width: 640px; }
 .pimg.show { border-radius: 14px; box-shadow: 0 18px 40px -18px rgba(0, 0, 0, .7); border: 1px solid rgba(195, 204, 216, .35); }
 .login .box { align-self: center; justify-self: center; background: #fff; border-radius: 20px; padding: 34px; width: calc(100% - 48px); max-width: 430px; box-shadow: var(--lift-hi); border: 1px solid var(--platinum); margin: 24px; }
