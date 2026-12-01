@@ -20,9 +20,19 @@ const GS1 = [[0, 19, 'United States / Canada'], [30, 37, 'France'], [40, 44, 'Ge
 const GS1_3 = [[750, 750, 'Mexico'], [754, 755, 'Canada'], [778, 779, 'Argentina'], [789, 790, 'Brazil'], [480, 480, 'Philippines'], [489, 489, 'Hong Kong'], [471, 471, 'Taiwan'],
   [600, 601, 'South Africa'], [628, 628, 'Saudi Arabia'], [729, 729, 'Israel'], [599, 599, 'Hungary'], [590, 590, 'Poland'], [560, 560, 'Portugal'], [520, 521, 'Greece'], [539, 539, 'Ireland'], [885, 885, 'Thailand'], [893, 893, 'Vietnam'], [899, 899, 'Indonesia'], [955, 955, 'Malaysia'], [888, 888, 'Singapore'], [868, 869, 'Turkey']];
 
+// short UPC-E (8 digits, common on small snacks) -> full 12-digit UPC-A
+function upcEtoA(e) {
+  if (!/^[01]\d{7}$/.test(e)) return null;
+  const [n, a, b, c, d, f, g, ck] = e.split(''), m = +g;
+  const mid = m <= 2 ? a + b + g + '0000' + c + d + f : m === 3 ? a + b + c + '00000' + d + f : m === 4 ? a + b + c + d + '00000' + f : a + b + c + d + f + '0000' + g;
+  return n + mid + ck;
+}
+const gtinValid = d => { const body = d.slice(0, -1); let s = 0; for (let i = 0; i < body.length; i++) s += +body[body.length - 1 - i] * (i % 2 === 0 ? 3 : 1); return (10 - s % 10) % 10 === +d.slice(-1); };
 // what the digits alone can tell us (works offline)
 function scnDecode(code) {
-  const d = String(code).replace(/\D/g, '');
+  const raw = String(code).replace(/\D/g, '');   // 8 digits starting with 0 / 1 are UPC-E in practice
+  if (raw.length === 8 && upcEtoA(raw) && gtinValid(upcEtoA(raw))) { const r = scnDecode(upcEtoA(raw)); return { ...r, kind: 'UPC-E (short UPC)' }; }
+  const d = raw;
   const kind = d.length === 12 ? 'UPC-A' : d.length === 13 ? 'EAN-13' : d.length === 8 ? 'EAN-8' : d.length === 14 ? 'GTIN-14' : null;
   if (!kind || d.length !== String(code).trim().length) return { kind: null };
   const body = d.slice(0, -1), check = +d.slice(-1);
@@ -41,7 +51,18 @@ function scnDecode(code) {
 const scnList = v => String(v || '').split(',').map(x => x.trim().replace(/^[a-z]{2}:/, '')).filter(Boolean);
 const scnGrade = (label, g) => g && /^[a-e]$/i.test(g) ? `<span class="scn-grade g-${g.toLowerCase()}" title="${label} ${g.toUpperCase()}">${label} <b>${g.toUpperCase()}</b></span>` : '';
 
+function scnCandidates(code) {
+  const c = [code], a = code.length === 8 ? upcEtoA(code) : null;
+  if (a && gtinValid(a)) c.push(a, '0' + a);
+  if (code.length === 12) c.push('0' + code);
+  if (code.length === 13 && code[0] === '0') c.push(code.slice(1));
+  return [...new Set(c)];
+}
 async function scnFetch(code) {
+  for (const cand of scnCandidates(code)) { const r = await scnFetchOne(cand); if (r.found || r.offline) return r; }
+  return { found: false };
+}
+async function scnFetchOne(code) {
   for (const [name, base] of SCN_DBS) {
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 7000);
     try {
@@ -72,6 +93,27 @@ async function scnLookup(code) {
   scnSave();
   if (ROUTE === 'scanner') render();
 }
+
+// camera tuned for retail product barcodes (this page only): more formats, sharper video, the browser's built-in barcode reader when available
+ACT['scn.camera'] = async () => {
+  if (!window.Html5Qrcode) return toast('Camera scanner library did not load', 'error');
+  $('#scan-root').innerHTML = `<div class="overlay"><div class="modal narrow"><header><h2>Scan a product barcode</h2><a data-act="scan.stop">×</a></header>
+    <div class="body"><div id="reader"></div><p class="muted small" style="margin:8px 0 0">Hold the barcode flat, about 10–20 cm (4–8 in) from the camera, filling most of the box, and tilt it slightly to avoid glare. Small or curved barcodes: type the numbers under the bars instead.</p></div>
+    <footer><button class="btn primary" data-act="scan.stop">Cancel</button></footer></div></div>`;
+  try {
+    const F = window.Html5QrcodeSupportedFormats;
+    scanner = new Html5Qrcode('reader', { formatsToSupport: [F.EAN_13, F.UPC_A, F.UPC_E, F.EAN_8, F.CODE_128, F.CODE_39, F.ITF, F.QR_CODE].filter(x => x !== undefined), verbose: false,
+      experimentalFeatures: { useBarCodeDetectorIfSupported: true } });
+    await scanner.start({ facingMode: 'environment' }, {
+      fps: 15, qrbox: (w, h) => ({ width: Math.floor(w * 0.92), height: Math.floor(Math.min(h * 0.62, 260)) }),
+      videoConstraints: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: 'continuous' }] }
+    }, text => {
+      const t = String(text || '').trim();
+      if (/^\d{8,14}$/.test(t) && !gtinValid(t) && !(t.length === 8 && upcEtoA(t) && gtinValid(upcEtoA(t)))) return;   // ignore partial misreads
+      handleScan(t);
+    }, () => {});
+  } catch (e) { stopScanner(); toast('Could not open the camera: ' + (e?.message || e) + '. Allow camera access, or type the number under the barcode.', 'error'); }
+};
 
 // every scan (camera, USB scanner or the box) on this page is looked up here instead of the normal item search
 const scnBaseHandleScan = handleScan;
@@ -120,7 +162,8 @@ function scnResult(c) {
 PAGES.scanner = () => {
   const u = UI.scn ??= { hist: scnLoad(), cur: null };
   return head('Product Scanner', 'Scan any barcode, not just ours, to see what the product is, who makes it and where it comes from. Look-ups stay on this page: nothing is added to inventory or the reports.') +
-    `<div class="scn-wrap"><div>${scanBar('Scan or type any barcode (UPC / EAN)…', 'scn.q')}${scnResult(u.cur)}</div>
+    `<div class="scn-wrap"><div><div class="scanbar noprint"><input data-model="scn.q" data-enter="scan.enter" placeholder="Scan or type any barcode (UPC / EAN)…" autocomplete="off" inputmode="numeric" id="scanbox">
+        <button class="btn" data-act="scn.camera">Use camera</button></div>${scnResult(u.cur)}</div>
       <div class="card scn-hist"><div class="cardhead"><h2>Recent scans</h2>${u.hist.length ? '<a class="small" data-act="scn.clear">Clear</a>' : ''}</div>
         ${u.hist.length ? u.hist.map(h => `<a class="scn-hi${u.cur?.code === h.code ? ' on' : ''}" data-act="scn.show" data-code="${esc(h.code)}">
           <span class="scn-th">${h.img ? `<img src="${esc(h.img)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : icon('scanner')}</span>
